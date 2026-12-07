@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0e1318">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<title>IHM Compressor</title>
+<style>
+:root{
+  --bg:#0e1318; --panel:#161d25; --panel2:#1c2530; --line:#2a3644;
+  --txt:#e6edf3; --mut:#8b9aab; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444; --acc:#38bdf8;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:0 16px 40px;max-width:1100px;margin:0 auto}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:16px 0}
+h1{font-size:1.15rem;margin:0;letter-spacing:.02em}
+h1 small{display:block;color:var(--mut);font-weight:400;font-size:.78rem;margin-top:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip{font-size:.78rem;padding:6px 10px;border-radius:999px;background:var(--panel2);border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+.chip.on{color:var(--ok);border-color:var(--ok)}
+.chip.demo{color:var(--acc);border-color:var(--acc)}
+.chip.bad{color:var(--bad);border-color:var(--bad)}
+button{font:inherit;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);cursor:pointer}
+button:hover{border-color:var(--acc)}
+button.pri{background:var(--acc);color:#04202e;border-color:var(--acc);font-weight:600}
+button.dng{border-color:var(--bad);color:#ffb4b4}
+button:disabled{opacity:.45;cursor:not-allowed}
+#banner{display:none;margin:0 0 14px;padding:14px 16px;border-radius:12px;background:#3b1212;border:1px solid var(--bad);color:#ffd0d0;font-weight:600}
+#banner.show{display:block;animation:pulse 1s infinite}
+@keyframes pulse{50%{background:#5a1717}}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{margin:0 0 8px;font-size:.78rem;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.08em}
+.card.warn{border-color:var(--warn)} .card.alarm{border-color:var(--bad)}
+.val{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:2.6rem;font-weight:600;line-height:1.1}
+.val small{font-size:1rem;color:var(--mut);margin-left:6px;font-weight:400}
+.card.warn .val{color:var(--warn)} .card.alarm .val{color:var(--bad)}
+.bar{height:8px;background:var(--panel2);border-radius:6px;margin:12px 0 4px;overflow:hidden}
+.bar>i{display:block;height:100%;width:0;background:var(--ok);transition:width .4s,background .3s}
+.card.warn .bar>i{background:var(--warn)} .card.alarm .bar>i{background:var(--bad)}
+.hint{font-size:.78rem;color:var(--mut)}
+canvas{width:100%;height:48px;display:block;margin-top:10px}
+.big{font-size:1.6rem;font-weight:700}
+.big.on{color:var(--ok)} .big.off{color:var(--mut)}
+label{display:block;font-size:.8rem;color:var(--mut);margin:10px 0 4px}
+input{width:100%;min-height:42px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--txt);padding:0 10px;font:inherit}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+pre{margin:8px 0 0;max-height:180px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:.75rem;color:var(--mut)}
+details summary{cursor:pointer;color:var(--mut);font-size:.85rem}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);padding:10px 16px;border-radius:10px;display:none;z-index:9}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>IHM · Compressor de Parafuso<small>Arduino Nano + HM-10 (BLE)</small></h1>
+  <div class="row">
+    <span id="chip" class="chip">Desconectado</span>
+    <button id="btnConn" class="pri">Conectar Bluetooth</button>
+    <button id="btnDemo">Modo demonstração</button>
+  </div>
+</header>
+
+<div id="banner"></div>
+
+<div class="grid">
+  <section class="card" id="cI">
+    <h2>Corrente</h2>
+    <div class="val"><span id="vI">--</span><small>A</small></div>
+    <div class="bar"><i id="bI"></i></div>
+    <div class="hint" id="hI">limite: -- A</div>
+    <canvas id="sI"></canvas>
+  </section>
+
+  <section class="card" id="cT">
+    <h2>Temperatura</h2>
+    <div class="val"><span id="vT">--</span><small>°C</small></div>
+    <div class="bar"><i id="bT"></i></div>
+    <div class="hint" id="hT">limite: -- °C</div>
+    <canvas id="sT"></canvas>
+  </section>
+
+  <section class="card" id="cP">
+    <h2>Pressão</h2>
+    <div class="val"><span id="vP">--</span><small>hPa</small></div>
+    <div class="bar"><i id="bP"></i></div>
+    <div class="hint" id="hP">faixa: -- a -- hPa</div>
+    <canvas id="sP"></canvas>
+  </section>
+
+  <section class="card">
+    <h2>Estado do compressor</h2>
+    <div class="big off" id="run">--</div>
+    <div class="hint" style="margin-top:8px">Tempo ligado na sessão: <b id="runT">00:00:00</b></div>
+    <div class="hint">Última leitura: <b id="last">--</b></div>
+    <div class="row" style="margin-top:14px">
+      <button id="btnMute">Silenciar buzzer</button>
+      <button id="btnReset" class="dng">Rearmar alarmes</button>
+      <button id="btnStatus">Atualizar</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Limites de alarme</h2>
+    <div class="two">
+      <div><label for="iI">Corrente máx. (A)</label><input id="iI" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="iT">Temperatura máx. (°C)</label><input id="iT" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="iPmin">Pressão mín. (hPa)</label><input id="iPmin" type="number" step="0.1" inputmode="decimal"></div>
+      <div><label for="iPmax">Pressão máx. (hPa)</label><input id="iPmax" type="number" step="0.1" inputmode="decimal"></div>
+    </div>
+    <div class="row" style="margin-top:14px"><button id="btnLim" class="pri">Enviar limites ao Arduino</button></div>
+    <div class="hint" style="margin-top:8px">O ACS712-20A mede até 20 A. O BMP280 mede de 300 a 1100 hPa.</div>
+  </section>
+
+  <section class="card">
+    <h2>Registro de dados</h2>
+    <div class="hint">Amostras gravadas: <b id="nrows">0</b></div>
+    <div class="row" style="margin-top:12px">
+      <button id="btnCsv">Baixar CSV</button>
+      <button id="btnClr">Limpar</button>
+    </div>
+    <details style="margin-top:14px"><summary>Console Bluetooth</summary><pre id="log"></pre></details>
+    <div id="demoTools" class="row" style="margin-top:12px;display:none">
+      <button id="btnFail">Simular sobrecarga (demo)</button>
+    </div>
+  </section>
+</div>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const SERVICE = 0xFFE0, CHAR = 0xFFE1;       // HM-10
+const MAXH = 120;                             // pontos nos gráficos
+const $ = id => document.getElementById(id);
+
+let device = null, ch = null, buf = "", demo = null, lastRx = 0;
+let rows = [], runSec = 0, prevAlarm = false, sendQ = Promise.resolve();
+const dec = new TextDecoder();
+
+// ---------- Limites (guardados no navegador) ----------
+let lim = { i: 15, t: 80, pmin: 900, pmax: 1100 };
+try { Object.assign(lim, JSON.parse(localStorage.getItem("lim") || "{}")); } catch (e) {}
+function saveLim() { try { localStorage.setItem("lim", JSON.stringify(lim)); } catch (e) {} }
+function showLim() {
+  $("iI").value = lim.i; $("iT").value = lim.t; $("iPmin").value = lim.pmin; $("iPmax").value = lim.pmax;
+  $("hI").textContent = "limite: " + lim.i + " A";
+  $("hT").textContent = "limite: " + lim.t + " °C";
+  $("hP").textContent = "faixa: " + lim.pmin + " a " + lim.pmax + " hPa";
+}
+
+// ---------- Utilidades ----------
+function toast(m) {
+  const t = $("toast"); t.textContent = m; t.style.display = "block";
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 2600);
+}
+function log(m) {
+  const p = $("log"); p.textContent += m + "\n";
+  if (p.textContent.length > 6000) p.textContent = p.textContent.slice(-4000);
+  p.scrollTop = p.scrollHeight;
+}
+function setChip(txt, cls) { const c = $("chip"); c.textContent = txt; c.className = "chip " + (cls || ""); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const pad = n => String(n).padStart(2, "0");
+
+// ---------- Bluetooth (Web Bluetooth) ----------
+async function connect() {
+  if (demo) stopDemo();
+  if (!navigator.bluetooth) {
+    alert("Este navegador não tem Web Bluetooth.\nUse o Chrome no Android ou no computador (no iPhone, o app Bluefy).");
+    return;
+  }
+  try {
+    setChip("Procurando...", "");
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: [SERVICE] });
+    device.addEventListener("gattserverdisconnected", onDisc);
+    await openGatt();
+  } catch (e) {
+    log("Erro: " + e.message);
+    setChip("Desconectado", "");
+    if (e.name !== "NotFoundError") toast("Falha ao conectar: " + e.message);
+  }
+}
+async function openGatt() {
+  setChip("Conectando...", "");
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(SERVICE);
+  ch = await svc.getCharacteristic(CHAR);
+  await ch.startNotifications();
+  ch.addEventListener("characteristicvaluechanged", onData);
+  buf = ""; lastRx = Date.now();
+  setChip("Conectado · " + (device.name || "HM-10"), "on");
+  $("btnConn").textContent = "Desconectar";
+  toast("Conectado");
+  send("STATUS");
+}
+function onDisc() {
+  ch = null;
+  setChip("Conexão perdida", "bad");
+  $("btnConn").textContent = "Reconectar";
+  log("Desconectado");
+}
+function onData(e) {
+  buf += dec.decode(e.target.value);
+  const parts = buf.split(/\r?\n/);
+  buf = parts.pop();
+  parts.forEach(handleLine);
+}
+
+// Envia comando em fila (HM-10 aceita até 20 bytes por pacote)
+function send(cmd) {
+  if (demo) { demoCmd(cmd); return Promise.resolve(); }
+  if (!ch) { toast("Conecte ao Bluetooth primeiro"); return Promise.resolve(); }
+  sendQ = sendQ.then(async () => {
+    const data = new TextEncoder().encode(cmd + "\n");
+    try {
+      for (let o = 0; o < data.length; o += 20) {
+        const part = data.slice(o, o + 20);
+        if (ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(part);
+        else await ch.writeValue(part);
+      }
+      log("→ " + cmd);
+    } catch (e) { log("Erro ao enviar: " + e.message); toast("Erro ao enviar"); }
+    await sleep(350);   // dá tempo ao Arduino de processar
+  });
+  return sendQ;
+}
+
+// ---------- Interpretação das mensagens ----------
+// Formato do Arduino:  I;T;P;ALM_I;ALM_T;ALM_P;RUN
+function handleLine(l) {
+  l = l.trim(); if (!l) return;
+  log("← " + l);
+  if (l.startsWith("OK:")) { toast(l.slice(3)); return; }
+  if (l.startsWith("ERRO")) { toast("Comando não reconhecido"); return; }
+  const f = l.split(";");
+  if (f.length !== 7) return;
+  const n = f.map(Number);
+  if (n.some(isNaN)) return;
+  lastRx = Date.now();
+  update({ i: n[0], t: n[1], p: n[2], ai: n[3] === 1, at: n[4] === 1, ap: n[5] === 1, run: n[6] === 1 });
+}
+
+// ---------- Atualização da tela ----------
+function setCard(id, state, frac) {
+  const c = $("c" + id);
+  c.classList.remove("warn", "alarm");
+  if (state) c.classList.add(state);
+  $("b" + id).style.width = (clamp(frac, 0, 1) * 100) + "%";
+}
+
+function update(d) {
+  rows.push({ when: new Date(), temp: d.t, i: d.i, p: d.p, ai: d.ai, at: d.at, ap: d.ap, run: d.run });
+  if (rows.length > 20000) rows.shift();
+  $("nrows").textContent = rows.length;
+
+  $("vI").textContent = d.i.toFixed(2);
+  $("vT").textContent = d.t.toFixed(1);
+  $("vP").textContent = d.p.toFixed(1);
+
+  setCard("I", d.ai ? "alarm" : (d.i > lim.i * 0.85 ? "warn" : ""), d.i / (lim.i * 1.25));
+  setCard("T", d.at ? "alarm" : (d.t > lim.t * 0.85 ? "warn" : ""), d.t / (lim.t * 1.25));
+  const span = Math.max(1, lim.pmax - lim.pmin);
+  setCard("P", d.ap ? "alarm" : "", (d.p - lim.pmin) / span);
+
+  const r = $("run");
+  r.textContent = d.run ? "LIGADO" : "DESLIGADO";
+  r.className = "big " + (d.run ? "on" : "off");
+  if (d.run) runSec++;
+  $("runT").textContent = pad(Math.floor(runSec / 3600)) + ":" + pad(Math.floor(runSec / 60) % 60) + ":" + pad(runSec % 60);
+  $("last").textContent = new Date().toLocaleTimeString("pt-BR");
+
+  const al = [];
+  if (d.ai) al.push("SOBRECORRENTE");
+  if (d.at) al.push("TEMPERATURA");
+  if (d.ap) al.push("PRESSÃO");
+  const b = $("banner");
+  if (al.length) {
+    b.textContent = "⚠ ALARME: " + al.join(" · ");
+    b.classList.add("show");
+    if (!prevAlarm && navigator.vibrate) navigator.vibrate([250, 100, 250]);
+  } else b.classList.remove("show");
+  prevAlarm = al.length > 0;
+
+  const h = rows.slice(-MAXH);
+  spark($("sI"), h.map(x => x.i), "#38bdf8");
+  spark($("sT"), h.map(x => x.t), "#f59e0b");
+  spark($("sP"), h.map(x => x.p), "#a78bfa");
+}
+
+function spark(cv, arr, color) {
+  const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const c = cv.getContext("2d");
+  c.setTransform(r, 0, 0, r, 0, 0); c.clearRect(0, 0, w, h);
+  if (arr.length < 2) return;
+  let mn = Math.min(...arr), mx = Math.max(...arr);
+  if (mx - mn < 0.01) { mn -= 0.5; mx += 0.5; }
+  c.beginPath();
+  arr.forEach((v, i) => {
+    const x = i / (arr.length - 1) * w, y = h - 4 - (v - mn) / (mx - mn) * (h - 8);
+    i ? c.lineTo(x, y) : c.moveTo(x, y);
+  });
+  c.strokeStyle = color; c.lineWidth = 2; c.lineJoin = "round"; c.stroke();
+}
+
+// ---------- Ações ----------
+$("btnConn").onclick = async () => {
+  if (demo) { stopDemo(); return; }
+  if (ch && device && device.gatt.connected) { device.gatt.disconnect(); return; }
+  if (device && !device.gatt.connected && $("btnConn").textContent === "Reconectar") {
+    try { await openGatt(); return; } catch (e) { log("Reconexão falhou: " + e.message); }
+  }
+  connect();
+};
+$("btnMute").onclick = () => send("MUTE");
+$("btnReset").onclick = () => send("RESET");
+$("btnStatus").onclick = () => send("STATUS");
+
+$("btnLim").onclick = async () => {
+  const v = { i: parseFloat($("iI").value), t: parseFloat($("iT").value), pmin: parseFloat($("iPmin").value), pmax: parseFloat($("iPmax").value) };
+  if (Object.values(v).some(isNaN)) return toast("Preencha todos os limites");
+  if (v.i <= 0 || v.i > 20) return toast("Corrente deve estar entre 0 e 20 A");
+  if (v.t <= 0 || v.t > 125) return toast("Temperatura deve estar entre 0 e 125 °C");
+  if (v.pmin < 300 || v.pmax > 1100 || v.pmin >= v.pmax) return toast("Pressão: 300 a 1100 hPa (mín. < máx.)");
+  lim = v; saveLim(); showLim();
+  await send("SETI=" + v.i.toFixed(1));
+  await send("SETT=" + v.t.toFixed(1));
+  await send("SETPMIN=" + v.pmin.toFixed(1));
+  await send("SETPMAX=" + v.pmax.toFixed(1));
+};
+
+$("btnCsv").onclick = () => {
+  if (!rows.length) return toast("Sem dados para baixar");
+  const head = "data_hora;corrente_A;temperatura_C;pressao_hPa;alarme_corrente;alarme_temp;alarme_pressao;ligado\n";
+  const csv = head + rows.map(r =>
+    [r.when.toLocaleString("pt-BR"), r.i.toFixed(2), r.temp.toFixed(1), r.p.toFixed(1),
+     +r.ai, +r.at, +r.ap, +r.run].join(";")).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
+  a.download = "compressor_" + new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-") + ".csv";
+  a.click();
+};
+$("btnClr").onclick = () => { rows = []; runSec = 0; $("nrows").textContent = 0; toast("Registro limpo"); };
+
+// Aviso se parar de receber dados
+setInterval(() => {
+  if (ch && device && device.gatt.connected && Date.now() - lastRx > 5000) setChip("Sem dados há 5 s", "bad");
+}, 1500);
+
+// ---------- Modo demonstração (sem hardware) ----------
+let sim;
+function startDemo() {
+  if (ch && device && device.gatt.connected) device.gatt.disconnect();
+  sim = { i: 11, t: 45, p: 1008, ai: false, at: false, ap: false, mudo: false, over: 0, tick: 0 };
+  setChip("Modo demonstração", "demo");
+  $("btnDemo").textContent = "Sair da demonstração";
+  $("demoTools").style.display = "flex";
+  demo = setInterval(() => {
+    sim.tick++;
+    const target = sim.over > 0 ? 18.5 : 11 + Math.sin(sim.tick / 9);
+    sim.i += (target - sim.i) * 0.5 + (Math.random() - 0.5) * 0.2;
+    sim.t += ((sim.over > 0 ? 95 : 62) - sim.t) * 0.02 + (Math.random() - 0.5) * 0.1;
+    sim.p = 1008 + Math.sin(sim.tick / 20) * 3 + (Math.random() - 0.5) * 0.4;
+    if (sim.over > 0) sim.over--;
+    if (sim.i > lim.i) sim.ai = true;
+    if (sim.t > lim.t) sim.at = true;
+    if (sim.p < lim.pmin || sim.p > lim.pmax) sim.ap = true;
+    update({ i: Math.max(0, sim.i), t: sim.t, p: sim.p, ai: sim.ai, at: sim.at, ap: sim.ap, run: true });
+  }, 1000);
+}
+function stopDemo() {
+  clearInterval(demo); demo = null;
+  setChip("Desconectado", "");
+  $("btnDemo").textContent = "Modo demonstração";
+  $("btnConn").textContent = "Conectar Bluetooth";
+  $("demoTools").style.display = "none";
+}
+function demoCmd(c) {
+  log("→ (demo) " + c);
+  if (c === "RESET") { sim.ai = sim.at = sim.ap = false; toast("RESET"); }
+  else if (c === "MUTE") toast("MUTE");
+  else if (c === "STATUS") toast("STATUS");
+  else toast(c);
+}
+$("btnDemo").onclick = () => demo ? stopDemo() : startDemo();
+$("btnFail").onclick = () => { if (sim) sim.over = 25; };
+
+showLim();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
